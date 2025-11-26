@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visualizador de documentos - Generador</title>
+    <!-- Tailwind CSS para el diseño -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Iconos Lucide (Versión ligera) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Fuente Inter */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap');
+        
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        .hidden { display: none; }
+        .preview-transition { transition: all 0.5s ease-in-out; }
+        
+        /* Animación Flotar */
+        @keyframes float {
+            0% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-20px) rotate(2deg); }
+            100% { transform: translateY(0px) rotate(0deg); }
+        }
+        .animate-float { animation: float 6s ease-in-out infinite; }
+        .delay-1000 { animation-delay: 1s; }
+        .delay-2000 { animation-delay: 2s; }
+        .delay-3000 { animation-delay: 3s; }
+
+        /* Fondo corporativo suave */
+        .hero-bg {
+            background-color: #f8fafc;
+            /* Degradados con colores: #3eb7ae, #277cd4, #7e4d99 */
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(126, 77, 153, 0.08) 0, transparent 50%), 
+                radial-gradient(at 100% 0%, rgba(39, 124, 212, 0.08) 0, transparent 50%), 
+                radial-gradient(at 100% 100%, rgba(62, 183, 174, 0.08) 0, transparent 50%);
+            background-size: cover;
+        }
+
+        /* Fullscreen fixes */
+        #preview-area:fullscreen {
+            width: 100vw; height: 100vh; display: flex; flex-direction: column; background-color: #111827;
+        }
+        #preview-area:fullscreen #iframe-wrapper-outer { padding: 0; height: 100%; width: 100%; }
+        #preview-area:fullscreen #iframe-wrapper-inner { border-radius: 0; height: 100%; width: 100%; }
+        #preview-area:fullscreen .absolute.top-4 { z-index: 50; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-gray-800 bg-slate-50">
+
+    <!-- HEADER -->
+    <header class="bg-white/90 backdrop-blur-md border-b px-6 py-4 flex flex-col md:flex-row items-center justify-between gap-4 sticky top-0 z-50 shadow-sm transition-all duration-300">
+        <div class="flex items-center gap-3">
+            <div>
+                <!-- Logo y texto principal eliminados -->
+                <p class="text-sm text-gray-500 font-medium">Generador de Libros Digitales</p>
+            </div>
+        </div>
+
+        <div class="flex gap-3 w-full md:w-auto" id="header-actions">
+            <!-- Botón Subir -->
+            <label id="btn-upload-header" class="hidden flex-1 md:flex-none flex items-center justify-center gap-2 bg-[#277cd4] hover:bg-[#1f6bb8] text-white px-6 py-2.5 rounded-lg cursor-pointer transition-all shadow-sm font-medium">
+                <i data-lucide="file-up" class="w-5 h-5"></i>
+                <span>Nuevo PDF</span>
+                <input type="file" accept="application/pdf" class="hidden" id="file-input-header">
+            </label>
+
+            <!-- Acciones -->
+            <div id="actions-panel" class="hidden flex flex-wrap gap-2 w-full md:w-auto justify-center md:justify-end">
+                <button id="btn-download" class="flex items-center justify-center gap-2 bg-[#7e4d99] hover:opacity-90 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm">
+                    <i data-lucide="download" class="w-5 h-5"></i>
+                    <span class="hidden sm:inline">Descargar libro</span>
+                </button>
+                
+                <button id="btn-copy" class="flex items-center justify-center gap-2 bg-[#454242] hover:opacity-90 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm" title="Copiar para Google Sites">
+                    <i data-lucide="copy" class="w-5 h-5" id="icon-copy"></i>
+                    <i data-lucide="check" class="w-5 h-5 hidden text-[#3eb7ae]" id="icon-check"></i>
+                    <span class="hidden sm:inline" id="text-copy">Copiar Código</span>
+                </button>
+
+                <button id="btn-tinymce" class="flex items-center justify-center gap-2 bg-[#3eb7ae] hover:opacity-90 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm" title="Copiar para editor TinyMCE">
+                    <i data-lucide="code" class="w-5 h-5" id="icon-tinymce"></i>
+                    <i data-lucide="check" class="w-5 h-5 hidden text-white" id="icon-check-tinymce"></i>
+                    <span class="hidden sm:inline" id="text-tinymce">TinyMCE</span>
+                </button>
+
+                <label class="flex items-center justify-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg cursor-pointer border transition-colors" title="Cambiar PDF">
+                    <i data-lucide="file-up" class="w-5 h-5"></i>
+                    <input type="file" accept="application/pdf" class="hidden" id="file-input-change">
+                </label>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 flex flex-col relative overflow-hidden">
+        
+        <!-- LOADING OVERLAY -->
+        <div id="loading-overlay" class="hidden absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/95 backdrop-blur-md">
+            <div class="relative">
+                <div class="w-16 h-16 border-4 border-[#3eb7ae]/20 border-t-[#7e4d99] rounded-full animate-spin"></div>
+                <div class="absolute inset-0 flex items-center justify-center">
+                    <i data-lucide="file" class="w-6 h-6 text-[#277cd4]"></i>
+                </div>
+            </div>
+            <p class="font-bold text-lg text-[#454242] mt-6 animate-pulse">Creando tu libro digital...</p>
+            <p id="loading-text" class="text-sm text-gray-500 mt-2">Procesando páginas de alta calidad</p>
+        </div>
+
+        <!-- HERO / LANDING -->
+        <div id="empty-state" class="flex-1 flex flex-col items-center justify-center p-4 hero-bg relative overflow-hidden">
+            <div class="absolute inset-0 overflow-hidden pointer-events-none">
+                <i data-lucide="book" class="absolute top-[10%] left-[10%] w-24 h-24 text-[#7e4d99]/5 animate-float"></i>
+                <i data-lucide="file-text" class="absolute bottom-[15%] right-[10%] w-32 h-32 text-[#277cd4]/5 animate-float delay-1000"></i>
+                <i data-lucide="bookmark" class="absolute top-[20%] right-[20%] w-16 h-16 text-[#3eb7ae]/10 animate-float delay-2000"></i>
+                <i data-lucide="glasses" class="absolute bottom-[20%] left-[15%] w-20 h-20 text-[#454242]/5 animate-float delay-3000"></i>
+            </div>
+
+            <div class="max-w-2xl w-full bg-white/80 backdrop-blur-xl rounded-3xl shadow-2xl p-10 md:p-14 text-center z-10 border border-white/60 transition-all duration-500 hover:shadow-[#277cd4]/10">
+                <!-- Logo grande eliminado -->
+                
+                <p class="text-xl text-[#277cd4] font-medium mb-2">Tu biblioteca digital interactiva</p>
+                <p class="text-[#454242]/80 mb-10 max-w-lg mx-auto leading-relaxed text-sm md:text-base">
+                    Transforma tus documentos PDF en experiencias de aprendizaje inmersivas. Simple, rápido y adaptado a cualquier dispositivo.
+                </p>
+
+                <label class="group relative inline-flex items-center justify-center gap-3 bg-gradient-to-r from-[#7e4d99] to-[#277cd4] hover:from-[#6a3f82] hover:to-[#1f6bb8] text-white px-10 py-4 rounded-full cursor-pointer transition-all duration-300 shadow-lg hover:shadow-[#7e4d99]/30 transform hover:-translate-y-1 font-semibold text-lg overflow-hidden w-full sm:w-auto">
+                    <div class="absolute inset-0 bg-white/20 group-hover:translate-x-full transition-transform duration-700 ease-in-out -skew-x-12 origin-left"></div>
+                    <i data-lucide="upload-cloud" class="w-6 h-6 group-hover:animate-bounce"></i>
+                    <span>Comenzar Ahora</span>
+                    <input type="file" accept="application/pdf" class="hidden" id="file-input-hero">
+                </label>
+
+                <div class="mt-10 pt-8 border-t border-gray-200/60 flex flex-wrap items-center justify-center gap-x-8 gap-y-4 text-sm text-gray-400 font-medium">
+                    <span class="flex items-center gap-1.5"><i data-lucide="layout" class="w-4 h-4 text-[#277cd4]"></i> Responsive</span>
+                    <span class="flex items-center gap-1.5"><i data-lucide="lock" class="w-4 h-4 text-[#3eb7ae]"></i> Privado</span>
+                    <span class="flex items-center gap-1.5"><i data-lucide="zap" class="w-4 h-4 text-[#7e4d99]"></i> Rápido</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- PREVIEW AREA -->
+        <div id="preview-area" class="hidden flex-1 flex flex-col bg-gray-900 relative">
+            <!-- TOOLBAR -->
+            <div class="absolute top-4 left-1/2 -translate-x-1/2 z-10 bg-white/10 backdrop-blur-md border border-white/20 rounded-full p-1 flex gap-2 shadow-lg">
+                <!-- Modo -->
+                <div class="flex bg-black/20 rounded-full p-0.5">
+                    <button id="mode-book" class="p-2 px-3 rounded-full flex items-center gap-1 text-xs font-medium transition-all bg-[#3eb7ae] text-white shadow-lg" title="Modo Libro"><i data-lucide="book" class="w-4 h-4"></i><span class="hidden sm:inline">Libro</span></button>
+                    <button id="mode-single" class="p-2 px-3 rounded-full flex items-center gap-1 text-xs font-medium transition-all text-white hover:bg-white/10" title="Modo Presentación"><i data-lucide="file-text" class="w-4 h-4"></i><span class="hidden sm:inline">1 Pág</span></button>
+                </div>
+            </div>
+
+            <!-- IFRAME -->
+            <div id="iframe-wrapper-outer" class="flex-1 transition-all duration-500 ease-in-out flex items-center justify-center p-0 w-full">
+                <div id="iframe-wrapper-inner" class="w-full h-full bg-white overflow-hidden shadow-2xl relative transition-all duration-500">
+                    <iframe id="book-preview-iframe" class="w-full h-full border-0 block" sandbox="allow-scripts allow-same-origin allow-modals"></iframe>
+                </div>
+            </div>
+            
+            <div class="p-2 text-center text-gray-400 text-xs bg-gray-900">
+                Previsualización interactiva. Usa el botón "Descargar libro" para guardar el resultado final.
+            </div>
+        </div>
+    </main>
+
+    <!-- SCRIPTS -->
+    <script>
+        lucide.createIcons();
+
+        let state = { pdfBase64: null, fileName: '', forceSinglePage: false };
+
+        const els = {
+            btnUploadHeader: document.getElementById('btn-upload-header'),
+            fileInputHeader: document.getElementById('file-input-header'),
+            fileInputHero: document.getElementById('file-input-hero'),
+            fileInputChange: document.getElementById('file-input-change'),
+            actionsPanel: document.getElementById('actions-panel'),
+            btnDownload: document.getElementById('btn-download'),
+            btnCopy: document.getElementById('btn-copy'),
+            btnTinyMCE: document.getElementById('btn-tinymce'),
+            loadingOverlay: document.getElementById('loading-overlay'),
+            loadingText: document.getElementById('loading-text'),
+            emptyState: document.getElementById('empty-state'),
+            previewArea: document.getElementById('preview-area'),
+            iframe: document.getElementById('book-preview-iframe'),
+            modeBook: document.getElementById('mode-book'),
+            modeSingle: document.getElementById('mode-single'),
+            iconCopy: document.getElementById('icon-copy'),
+            iconCheck: document.getElementById('icon-check'),
+            textCopy: document.getElementById('text-copy'),
+            iconTiny: document.getElementById('icon-tinymce'),
+            iconCheckTiny: document.getElementById('icon-check-tinymce'),
+            textTiny: document.getElementById('text-tinymce')
+        };
+
+        els.fileInputHeader.addEventListener('change', handleFileSelect);
+        els.fileInputHero.addEventListener('change', handleFileSelect);
+        els.fileInputChange.addEventListener('change', handleFileSelect);
+        els.btnDownload.addEventListener('click', handleDownload);
+        els.btnCopy.addEventListener('click', () => handleCopy(false));
+        els.btnTinyMCE.addEventListener('click', () => handleCopy(true));
+        els.modeBook.addEventListener('click', () => setBookMode(false));
+        els.modeSingle.addEventListener('click', () => setBookMode(true));
+
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (!file || file.type !== 'application/pdf') { alert('Por favor, selecciona un archivo PDF válido.'); return; }
+            state.fileName = file.name;
+            els.loadingText.textContent = `${file.name} (${(file.size/1024/1024).toFixed(2)} MB)`;
+            els.loadingOverlay.classList.remove('hidden');
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                const result = evt.target.result;
+                let binary = '';
+                const bytes = new Uint8Array(result);
+                const len = bytes.byteLength;
+                for (let i = 0; i < len; i++) binary += String.fromCharCode(bytes[i]);
+                state.pdfBase64 = window.btoa(binary);
+                els.loadingOverlay.classList.add('hidden');
+                els.emptyState.classList.add('hidden');
+                els.previewArea.classList.remove('hidden');
+                els.btnUploadHeader.classList.remove('hidden');
+                els.actionsPanel.classList.remove('hidden');
+                refreshPreview();
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function setBookMode(isSingle) {
+            state.forceSinglePage = isSingle;
+            const activeClass = "bg-[#3eb7ae] text-white shadow-lg";
+            const inactiveClass = "text-white hover:bg-white/10";
+            if (!isSingle) {
+                els.modeBook.className = `p-2 px-3 rounded-full flex items-center gap-1 text-xs font-medium transition-all ${activeClass}`;
+                els.modeSingle.className = `p-2 px-3 rounded-full flex items-center gap-1 text-xs font-medium transition-all ${inactiveClass}`;
+            } else {
+                els.modeSingle.className = `p-2 px-3 rounded-full flex items-center gap-1 text-xs font-medium transition-all ${activeClass}`;
+                els.modeBook.className = `p-2 px-3 rounded-full flex items-center gap-1 text-xs font-medium transition-all ${inactiveClass}`;
+            }
+            refreshPreview();
+        }
+
+        function refreshPreview() { if (state.pdfBase64) els.iframe.srcdoc = generateBookHtml(); }
+        function handleDownload() {
+            if (!state.pdfBase64) return;
+            const blob = new Blob([generateBookHtml()], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = `libro-digital-${state.fileName || 'documento'}.html`;
+            document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+        }
+        function handleCopy(isTiny) {
+            if (!state.pdfBase64) return;
+            const ta = document.createElement("textarea");
+            ta.value = generateBookHtml(); ta.style.position = "fixed"; ta.style.left = "-9999px";
+            document.body.appendChild(ta); ta.focus(); ta.select();
+            try {
+                document.execCommand('copy');
+                const icon = isTiny ? els.iconTiny : els.iconCopy;
+                const check = isTiny ? els.iconCheckTiny : els.iconCheck;
+                const text = isTiny ? els.textTiny : els.textCopy;
+                const originalText = text.textContent;
+                icon.classList.add('hidden'); check.classList.remove('hidden'); text.textContent = "¡Copiado!";
+                setTimeout(() => { icon.classList.remove('hidden'); check.classList.add('hidden'); text.textContent = originalText; }, 2000);
+            } catch (err) { alert('Copia manual necesaria.'); }
+            document.body.removeChild(ta);
+        }
+
+        function generateBookHtml() {
+            return `<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${state.fileName || 'Visualizador'}</title>
+<style>
+  body { margin: 0; padding: 0; background-color: #2a2a2a; background-image: radial-gradient(circle at center, #3d3d3d 0%, #1a1a1a 100%); height: 100vh; width: 100vw; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+  .book-stage { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; perspective: 1500px; padding: 0; box-sizing: border-box; overflow: auto; }
+  #book { transition: transform 0.3s ease; transform-origin: center top; }
+  .page { background-color: white; overflow: hidden; }
+  .page-content { width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; object-fit: contain; box-shadow: inset 0 0 20px rgba(0,0,0,0.05); }
+  .page.--hard { background-color: #fdfdfd; border: 1px solid #999; }
+  .page.--hard::after { content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(to right, rgba(255,255,255,0.2) 0%, rgba(0,0,0,0.1) 100%); pointer-events: none; z-index: 20; }
+  .controls-bar { position: absolute; bottom: 20px; z-index: 100; background: rgba(30,30,30,0.85); padding: 10px 20px; border-radius: 50px; display: flex; gap: 15px; align-items: center; backdrop-filter: blur(8px); box-shadow: 0 4px 15px rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); }
+  button { background: transparent; border: none; color: #eee; padding: 8px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s, transform 0.1s; }
+  button:hover { background: rgba(255,255,255,0.2); color: white; transform: scale(1.1); }
+  .page-info { color: #ddd; font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; min-width: 70px; text-align: center; margin: 0 5px; }
+  .zoom-info { color: #aaa; font-size: 13px; min-width: 45px; text-align: center; font-variant-numeric: tabular-nums; }
+  .icon { width: 24px; height: 24px; fill: currentColor; }
+  #loader { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; background: rgba(0,0,0,0.8); padding: 20px 30px; border-radius: 12px; z-index: 200; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .spinner { width: 24px; height: 24px; border: 3px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.js"><\/script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"><\/script>
+</head>
+<body>
+<div id="loader"><div class="spinner"></div><span>Cargando documento...</span></div>
+<div class="book-stage" id="bookStage"><div id="book"></div></div>
+<div class="controls-bar">
+    <button id="btnZoomOut" title="Reducir"><svg class="icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14zM7 9h5v1H7z"/></svg></button>
+    <span class="zoom-info" id="zoomLevel">100%</span>
+    <button id="btnZoomIn" title="Ampliar"><svg class="icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14zM10 10h3v1h-3v3H9v-3H6v-1h3V7h1v3z"/></svg></button>
+    <div style="width:1px; height:24px; background:rgba(255,255,255,0.2); margin:0 5px;"></div>
+    <button id="btnPrev" title="Anterior"><svg class="icon" viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg></button>
+    <span class="page-info" id="pageInfo">-- / --</span>
+    <button id="btnNext" title="Siguiente"><svg class="icon" viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>
+</div>
+<script>
+    const pdfData = "${state.pdfBase64}"; const forceSinglePage = ${state.forceSinglePage};
+    const pdfjsLib = window['pdfjs-dist/build/pdf']; pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    let pdfDoc = null, pageFlip = null, totalPages = 0, currentZoom = 1; const RENDER_QUALITY = 4.0; const renderedPages = new Set();
+    function base64ToUint8Array(b) { const s = window.atob(b); const l = s.length; const y = new Uint8Array(l); for(let i=0;i<l;i++) y[i] = s.charCodeAt(i); return y; }
+    async function initBook() {
+        try {
+            const stage = document.getElementById('bookStage');
+            if (stage.clientWidth < 10) { setTimeout(initBook, 500); return; }
+            if (pageFlip) { pageFlip.destroy(); pageFlip = null; }
+            document.getElementById('book').innerHTML = ''; renderedPages.clear(); currentZoom = 1; updateZoomDisplay();
+            if (!pdfDoc) { const d = base64ToUint8Array(pdfData); pdfDoc = await pdfjsLib.getDocument(d).promise; totalPages = pdfDoc.numPages; }
+            const p1 = await pdfDoc.getPage(1); const v1 = p1.getViewport({scale:1}); const ar = v1.width/v1.height;
+            const sw = stage.clientWidth; const sh = stage.clientHeight;
+            const isMob = window.innerWidth < 768; const single = isMob || forceSinglePage;
+            let pw, ph;
+            if (single) { pw = Math.min(sw, sh * ar); ph = pw / ar; }
+            else { const hbh = sh; const hbw = hbh * ar; if (hbw*2 <= sw) { pw = hbw; ph = hbh; } else { pw = sw/2; ph = pw/ar; } }
+            pw = Math.floor(pw); ph = Math.floor(ph);
+            const bc = document.getElementById('book');
+            for(let i=1; i<=totalPages; i++) {
+                const d = document.createElement('div'); d.className = 'page';
+                if(!single && (i===1 || i===totalPages)) d.classList.add('--hard'); else d.style.border = '1px solid #ddd';
+                d.innerHTML = '<div class="page-content"><canvas id="canvas-page-'+i+'"></canvas></div>'; bc.appendChild(d);
+            }
+            pageFlip = new St.PageFlip(bc, { width:pw, height:ph, size:'fixed', minWidth:100, maxWidth:4000, minHeight:100, maxHeight:4000, maxShadowOpacity:0.5, showCover:!single, mobileScrollSupport:false, useMouseEvents:true, flippingTime:800 });
+            pageFlip.loadFromHTML(document.querySelectorAll('.page'));
+            updatePageInfo();
+            pageFlip.on('flip', (e) => { updatePageInfo(e.data); [e.data, e.data+1, e.data+2, e.data+3, e.data-1, e.data-2].forEach(x => renderPage(x+1, pw, ph)); });
+            document.getElementById('loader').style.display = 'none';
+            renderPage(1, pw, ph); renderPage(2, pw, ph); renderPage(3, pw, ph);
+        } catch(e) { console.error(e); document.getElementById('loader').innerHTML = 'Error: '+e.message; }
+    }
+    function updatePageInfo(i) { document.getElementById('pageInfo').textContent = (i !== undefined ? i : 0) + 1 + ' / ' + totalPages; }
+    function handleZoom(d) { let z = currentZoom + d; if(z<0.5) z=0.5; if(z>3) z=3; currentZoom = z; const b = document.querySelector('.stf__wrapper') || document.getElementById('book'); if(b) b.style.transform = 'scale('+z+')'; updateZoomDisplay(); }
+    function updateZoomDisplay() { document.getElementById('zoomLevel').textContent = Math.round(currentZoom*100)+'%'; }
+    async function renderPage(n, w, h) {
+        if(n<1 || n>totalPages || renderedPages.has(n)) return; renderedPages.add(n);
+        try {
+            const p = await pdfDoc.getPage(n); const c = document.getElementById('canvas-page-'+n); if(!c) return; const ctx = c.getContext('2d');
+            const pr = window.devicePixelRatio || 1; const vr = p.getViewport({scale:1});
+            const s = Math.min(w/vr.width, h/vr.height) * pr * RENDER_QUALITY;
+            const v = p.getViewport({scale:s}); c.width = v.width; c.height = v.height; c.style.width = '100%'; c.style.height = '100%';
+            await p.render({canvasContext:ctx, viewport:v}).promise;
+        } catch(e) { renderedPages.delete(n); }
+    }
+    document.getElementById('btnPrev').onclick = () => pageFlip && pageFlip.flipPrev();
+    document.getElementById('btnNext').onclick = () => pageFlip && pageFlip.flipNext();
+    document.getElementById('btnZoomIn').onclick = () => handleZoom(0.25);
+    document.getElementById('btnZoomOut').onclick = () => handleZoom(-0.25);
+    let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => initBook(), 200); });
+    initBook();
+<\/script></body></html>`;
+        }
+    </script>
+</body>
+</html>
+
